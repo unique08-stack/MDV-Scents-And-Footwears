@@ -2,6 +2,8 @@ export type ProductCategory = 'Fragrances' | 'Footwear' | 'Sets';
 
 export type FilterCategory = 'All' | ProductCategory;
 
+export type FragranceGender = 'Unisex' | 'Women' | 'Men';
+
 export interface ProductVariant {
   id: string;
   label: string;
@@ -20,7 +22,9 @@ export interface Product {
   category: ProductCategory;
   shortSpec: string;
   basePrice: number;
+  stock: number;
   image: string;
+  images: string[];
   imagePosition?: string;
   imageBg: string;
   description: string;
@@ -29,6 +33,16 @@ export interface Product {
   variants: ProductVariant[];
   variantHeading: string;
   details: ProductDetailRow[];
+  // Perfume fields
+  topNotes?: string;
+  heartNotes?: string;
+  baseNotes?: string;
+  longevity?: string;
+  gender?: FragranceGender;
+  bottleVolumes?: string[];
+  // Footwear fields
+  sizes?: string[];
+  colors?: string[];
   pairingProductId: string;
   pairingCaption: string;
   keywords: string[];

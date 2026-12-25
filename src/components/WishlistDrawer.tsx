@@ -1,11 +1,12 @@
 import { useEffect } from 'react';
 import { Trash2, X } from 'lucide-react';
-import { formatPrice, PRODUCTS } from '../data/catalog';
+import { formatPrice } from '../data/catalog';
 import { Product } from '../types';
 import { ResilientImage } from './ResilientImage';
 
 interface WishlistDrawerProps {
   isOpen: boolean;
+  products: Product[];
   savedIds: string[];
   onClose: () => void;
   onRemove: (productId: string) => void;
@@ -15,6 +16,7 @@ interface WishlistDrawerProps {
 
 export function WishlistDrawer({
   isOpen,
+  products,
   savedIds,
   onClose,
   onRemove,
@@ -37,7 +39,7 @@ export function WishlistDrawer({
   if (!isOpen) return null;
 
   const savedProducts = savedIds
-    .map((id) => PRODUCTS.find((p) => p.id === id))
+    .map((id) => products.find((p) => p.id === id))
     .filter((p): p is Product => Boolean(p));
 
   return (

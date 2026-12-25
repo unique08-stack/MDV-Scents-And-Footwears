@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -12,6 +12,7 @@ import {
 } from 'firebase/auth';
 import { ArrowUpRight } from 'lucide-react';
 import { AccountDrawer } from './components/AccountDrawer';
+import { AdminPage } from './components/AdminPage';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
@@ -22,7 +23,9 @@ import { SearchOverlay } from './components/SearchOverlay';
 import { ShoppingBagDrawer } from './components/ShoppingBagDrawer';
 import { WishlistDrawer } from './components/WishlistDrawer';
 import { BRAND_IMAGES, PRODUCTS } from './data/catalog';
+import { ADMIN_ROUTE } from './lib/adminConfig';
 import { auth, googleProvider } from './lib/firebase';
+import { fetchProductsFromDb } from './lib/productDb';
 import {
   clearUserCart,
   deleteCartItem,
@@ -54,6 +57,10 @@ function readStorage<T>(key: string, fallback: T): T {
 }
 
 export default function App() {
+  const [pathname, setPathname] = useState<string>(() => window.location.pathname);
+  const [dbProducts, setDbProducts] = useState<Product[]>([]);
+  const [dbProductsLoading, setDbProductsLoading] = useState<boolean>(true);
+
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
@@ -112,6 +119,52 @@ export default function App() {
   }, [toast]);
 
   const showToast = (message: string) => setToast(message);
+
+  // Lightweight SPA routing for the private admin vault
+  useEffect(() => {
+    const handlePopState = () => setPathname(window.location.pathname);
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigate = useCallback((nextPath: string) => {
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setPathname(nextPath);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  // Load live catalog from Firestore (falls back to bundled seed list until seeded)
+  const loadCatalog = useCallback(async () => {
+    setDbProductsLoading(true);
+    try {
+      const items = await fetchProductsFromDb();
+      setDbProducts(items);
+    } catch (err) {
+      console.error('Failed to load catalog from Firestore:', err);
+    } finally {
+      setDbProductsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCatalog();
+  }, [loadCatalog]);
+
+  const catalogProducts = useMemo(
+    () => (dbProducts.length > 0 ? dbProducts : PRODUCTS),
+    [dbProducts]
+  );
+
+  // Keep open detail drawer synced with latest catalog updates
+  useEffect(() => {
+    if (!selectedProduct) return;
+    const latest = catalogProducts.find((p) => p.id === selectedProduct.id);
+    if (latest && latest !== selectedProduct) {
+      setSelectedProduct(latest);
+    }
+  }, [catalogProducts, selectedProduct]);
 
   // Firebase Auth readiness gate + Firestore hydration
   useEffect(() => {
@@ -386,9 +439,9 @@ export default function App() {
   };
 
   const filteredProducts = useMemo(() => {
-    if (activeCategory === 'All') return PRODUCTS;
-    return PRODUCTS.filter((p) => p.category === activeCategory);
-  }, [activeCategory]);
+    if (activeCategory === 'All') return catalogProducts;
+    return catalogProducts.filter((p) => p.category === activeCategory);
+  }, [activeCategory, catalogProducts]);
 
   const cartCount = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
@@ -406,6 +459,12 @@ export default function App() {
       return false;
     }
 
+    if (product.stock <= 0) {
+      showToast('This piece is currently sold out.');
+      return false;
+    }
+
+    const maxQty = Math.min(10, product.stock);
     const variant = product.variants.find((v) => v.id === variantId) ?? product.variants[0];
     const key = `${product.id}__${variant.id}`;
 
@@ -415,7 +474,7 @@ export default function App() {
       if (existing) {
         const updated: CartItem = {
           ...existing,
-          quantity: Math.min(10, existing.quantity + quantity),
+          quantity: Math.min(maxQty, existing.quantity + quantity),
         };
         nextItem = updated;
         return prev.map((item) => (item.key === key ? updated : item));
@@ -426,7 +485,7 @@ export default function App() {
         variantId: variant.id,
         variantLabel: variant.label,
         unitPrice: variant.price,
-        quantity: Math.min(10, Math.max(1, quantity)),
+        quantity: Math.min(maxQty, Math.max(1, quantity)),
       };
       nextItem = created;
       return [...prev, created];
@@ -492,7 +551,7 @@ export default function App() {
   };
 
   const handleToggleWishlist = (productId: string) => {
-    const product = PRODUCTS.find((p) => p.id === productId);
+    const product = catalogProducts.find((p) => p.id === productId);
     const exists = wishlist.includes(productId);
 
     if (exists) {
@@ -537,8 +596,31 @@ export default function App() {
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const irisNoir = PRODUCTS.find((p) => p.id === 'iris-noir')!;
-  const ritualSet = PRODUCTS.find((p) => p.id === 'discovery-ritual-set')!;
+  const irisNoir =
+    catalogProducts.find((p) => p.id === 'iris-noir') ?? catalogProducts[0] ?? PRODUCTS[0];
+  const ritualSet =
+    catalogProducts.find((p) => p.id === 'discovery-ritual-set') ??
+    catalogProducts.find((p) => p.category === 'Sets') ??
+    catalogProducts[0] ??
+    PRODUCTS[0];
+
+  if (pathname === ADMIN_ROUTE) {
+    return (
+      <AdminPage
+        user={user}
+        authReady={authReady}
+        dbProducts={dbProducts}
+        dbProductsLoading={dbProductsLoading}
+        onRefreshProducts={loadCatalog}
+        onGoogleSignIn={handleSignIn}
+        onEmailSignIn={handleEmailSignIn}
+        onSignOut={handleSignOut}
+        authError={authError}
+        signingIn={signingIn}
+        onReturnHome={() => navigate('/')}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#f4f0e9] text-[#1e1814] flex flex-col">
@@ -774,6 +856,7 @@ export default function App() {
       {/* Overlays & Drawers */}
       <ProductDetailDrawer
         product={selectedProduct}
+        allProducts={catalogProducts}
         isSaved={selectedProduct ? wishlist.includes(selectedProduct.id) : false}
         onClose={() => setSelectedProduct(null)}
         onToggleWishlist={handleToggleWishlist}
@@ -784,6 +867,7 @@ export default function App() {
       <ShoppingBagDrawer
         isOpen={bagOpen}
         items={cart}
+        products={catalogProducts}
         defaultName={user?.displayName ?? ''}
         defaultEmail={user?.email ?? ''}
         onClose={() => setBagOpen(false)}
@@ -796,6 +880,7 @@ export default function App() {
       <WishlistDrawer
         isOpen={wishlistOpen}
         savedIds={wishlist}
+        products={catalogProducts}
         onClose={() => setWishlistOpen(false)}
         onRemove={handleToggleWishlist}
         onMoveToBag={(product) => {
@@ -843,6 +928,7 @@ export default function App() {
 
       <SearchOverlay
         isOpen={searchOpen}
+        products={catalogProducts}
         onClose={() => setSearchOpen(false)}
         onSelectProduct={setSelectedProduct}
       />

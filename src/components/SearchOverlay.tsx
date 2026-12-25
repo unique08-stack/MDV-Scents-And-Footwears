@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Search, X } from 'lucide-react';
-import { formatPrice, PRODUCTS } from '../data/catalog';
+import { formatPrice } from '../data/catalog';
 import { Product } from '../types';
 import { ResilientImage } from './ResilientImage';
 
 interface SearchOverlayProps {
   isOpen: boolean;
+  products: Product[];
   onClose: () => void;
   onSelectProduct: (product: Product) => void;
 }
 
-export function SearchOverlay({ isOpen, onClose, onSelectProduct }: SearchOverlayProps) {
+export function SearchOverlay({ isOpen, products, onClose, onSelectProduct }: SearchOverlayProps) {
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -34,20 +35,23 @@ export function SearchOverlay({ isOpen, onClose, onSelectProduct }: SearchOverla
 
   const trimmed = query.trim().toLowerCase();
   const matches = trimmed
-    ? PRODUCTS.filter((p) => {
+    ? products.filter((p) => {
         const haystack = [
           p.name,
           p.subtitle,
           p.category,
           p.shortSpec,
           p.description,
+          p.topNotes ?? '',
+          p.gender ?? '',
+          ...(p.colors ?? []),
           ...p.keywords,
         ]
           .join(' ')
           .toLowerCase();
         return haystack.includes(trimmed);
       })
-    : PRODUCTS.slice(0, 4);
+    : products.slice(0, 4);
 
   return (
     <div

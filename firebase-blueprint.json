@@ -16,7 +16,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 120,
-          "description": "Customer display name from Google profile."
+          "description": "Customer display name."
         },
         "email": {
           "type": "string",
@@ -28,7 +28,7 @@
         "photoURL": {
           "type": "string",
           "maxLength": 500,
-          "description": "Optional profile avatar URL from Google Auth."
+          "description": "Optional profile avatar URL."
         },
         "createdAt": {
           "type": "string",
@@ -42,6 +42,181 @@
         }
       },
       "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Catalog product for MDV Scents and Footwears (perfume, footwear, or discovery set). Publicly readable, writable only by the verified admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique product slug/identifier."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display title of the product."
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Short product sub-label (e.g., Eau de Parfum or Hand-Lasted Penny Loafer)."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Fragrances", "Footwear", "Sets"],
+          "description": "Storefront category."
+        },
+        "shortSpec": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "One-line card summary specification."
+        },
+        "basePrice": {
+          "type": "number",
+          "description": "Base display price in USD."
+        },
+        "stock": {
+          "type": "integer",
+          "description": "Available inventory units."
+        },
+        "image": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200000,
+          "description": "Primary product image URL or compact compressed data URL."
+        },
+        "images": {
+          "type": "array",
+          "description": "Bounded slideshow gallery (1-8) of product image URLs or compact compressed data URLs."
+        },
+        "imageBg": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "description": "Hex background tone matching the product studio backdrop."
+        },
+        "imagePosition": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional CSS object-position class."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Full editorial product description."
+        },
+        "storyNote": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional short italic story line."
+        },
+        "availabilityLabel": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional quiet price/edition tag (e.g., Signature Chapter, Limited Run)."
+        },
+        "variantHeading": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Label above variant selector (e.g., Bottle Volume or EU Size)."
+        },
+        "variants": {
+          "type": "array",
+          "description": "Bounded list (1-20) of selectable volume or size variants with price."
+        },
+        "details": {
+          "type": "array",
+          "description": "Bounded list (0-15) of specification key/value rows."
+        },
+        "topNotes": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Optional perfume top notes."
+        },
+        "heartNotes": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Optional perfume heart notes."
+        },
+        "baseNotes": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Optional perfume base notes."
+        },
+        "longevity": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional perfume longevity."
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["Unisex", "Women", "Men"],
+          "description": "Optional fragrance gender target."
+        },
+        "bottleVolumes": {
+          "type": "array",
+          "description": "Optional bounded list (0-10) of bottle volume strings."
+        },
+        "sizes": {
+          "type": "array",
+          "description": "Optional bounded list (0-20) of footwear sizes."
+        },
+        "colors": {
+          "type": "array",
+          "description": "Optional bounded list (0-12) of available footwear colors."
+        },
+        "pairingProductId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional ID of a complementary paired product."
+        },
+        "pairingCaption": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Optional caption describing the pairing."
+        },
+        "keywords": {
+          "type": "array",
+          "description": "Optional bounded search keywords (0-20)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when product was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when product was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "subtitle",
+        "category",
+        "shortSpec",
+        "basePrice",
+        "stock",
+        "image",
+        "images",
+        "imageBg",
+        "description",
+        "variantHeading",
+        "variants",
+        "details",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "CartItem": {
       "title": "Cart Item",
@@ -231,6 +406,10 @@
     }
   },
   "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Storefront catalog products readable by all shoppers and managed solely by the verified admin account."
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private customer profile document owned strictly by userId."

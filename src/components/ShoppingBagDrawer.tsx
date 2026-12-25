@@ -3,16 +3,16 @@ import { ArrowLeft, Check, Minus, Plus, Trash2, X } from 'lucide-react';
 import {
   formatPrice,
   FREE_SHIPPING_THRESHOLD,
-  PRODUCTS,
   STANDARD_SHIPPING_FEE,
 } from '../data/catalog';
-import { CartItem, PlacedOrder } from '../types';
+import { CartItem, PlacedOrder, Product } from '../types';
 import { ResilientImage } from './ResilientImage';
 
 type DrawerStep = 'bag' | 'checkout' | 'confirmation';
 
 interface ShoppingBagDrawerProps {
   isOpen: boolean;
+  products: Product[];
   items: CartItem[];
   defaultName?: string;
   defaultEmail?: string;
@@ -25,6 +25,7 @@ interface ShoppingBagDrawerProps {
 
 export function ShoppingBagDrawer({
   isOpen,
+  products,
   items,
   defaultName = '',
   defaultEmail = '',
@@ -117,7 +118,7 @@ export function ShoppingBagDrawer({
       city: form.city.trim(),
       paymentMethod: form.paymentMethod,
       items: items.map((item) => {
-        const product = PRODUCTS.find((p) => p.id === item.productId);
+        const product = products.find((p) => p.id === item.productId);
         return {
           name: product?.name ?? item.productId,
           variantLabel: item.variantLabel,
@@ -210,7 +211,7 @@ export function ShoppingBagDrawer({
               ) : (
                 <ul className="divide-y divide-[#e2dad0]">
                   {items.map((item) => {
-                    const product = PRODUCTS.find((p) => p.id === item.productId);
+                    const product = products.find((p) => p.id === item.productId);
                     if (!product) return null;
                     return (
                       <li key={item.key} className="py-5 first:pt-0 flex gap-4">
