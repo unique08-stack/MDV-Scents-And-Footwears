@@ -1,23 +1,28 @@
 import { useEffect, useState } from 'react';
-import { Heart, Menu, Search, ShoppingBag, X } from 'lucide-react';
+import { User as FirebaseUser } from 'firebase/auth';
+import { Heart, Menu, Search, ShoppingBag, User, X } from 'lucide-react';
 import { FilterCategory } from '../types';
 
 interface HeaderProps {
   cartCount: number;
   wishlistCount: number;
+  user: FirebaseUser | null;
   onSelectCategory: (cat: FilterCategory) => void;
   onOpenSearch: () => void;
   onOpenWishlist: () => void;
   onOpenBag: () => void;
+  onOpenAccount: () => void;
 }
 
 export function Header({
   cartCount,
   wishlistCount,
+  user,
   onSelectCategory,
   onOpenSearch,
   onOpenWishlist,
   onOpenBag,
+  onOpenAccount,
 }: HeaderProps) {
   const [showAnnouncement, setShowAnnouncement] = useState(true);
   const [scrolled, setScrolled] = useState(false);
@@ -152,13 +157,35 @@ export function Header({
               type="button"
               onClick={onOpenBag}
               aria-label={`Shopping bag (${cartCount} items)`}
-              className="relative h-10 px-2 flex items-center gap-1.5 text-[#ebe5dc] hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f8f5f0]"
+              className="relative h-10 w-10 flex items-center justify-center text-[#ebe5dc] hover:text-white transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f8f5f0]"
             >
               <ShoppingBag className="w-[18px] h-[18px] stroke-[1.5]" />
               {cartCount > 0 && (
-                <span className="text-[12px] font-medium tabular-nums text-[#f8f5f0]">
-                  ({cartCount})
+                <span
+                  aria-hidden="true"
+                  className="absolute top-[11px] right-[10px] w-[7px] h-[7px] rounded-full bg-[#d4b083] ring-[1.5px] ring-[#1a120d]"
+                />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenAccount}
+              aria-label={user ? `Account (${user.displayName || user.email})` : 'Sign in'}
+              className="h-10 w-10 flex items-center justify-center text-[#ebe5dc] hover:text-white transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f8f5f0]"
+            >
+              {user?.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={user.displayName ?? 'Account'}
+                  referrerPolicy="no-referrer"
+                  className="w-6 h-6 rounded-full object-cover ring-1 ring-[#f8f5f0]/40"
+                />
+              ) : user ? (
+                <span className="w-6 h-6 rounded-full bg-[#f8f5f0] text-[#1c130e] text-[11px] font-medium flex items-center justify-center">
+                  {(user.displayName || user.email || 'M').charAt(0).toUpperCase()}
                 </span>
+              ) : (
+                <User className="w-[18px] h-[18px] stroke-[1.5]" />
               )}
             </button>
             <button

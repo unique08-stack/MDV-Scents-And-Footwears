@@ -1,0 +1,251 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private customer profile created on sign-in for MDV Scents and Footwears.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the account owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Customer display name from Google profile."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 180,
+          "description": "Customer verified email address (PII, strictly owner-readable)."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional profile avatar URL from Google Auth."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account profile was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "CartItem": {
+      "title": "Cart Item",
+      "description": "A product and variant currently stored in a signed-in customer's shopping bag.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the customer who owns this cart item."
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Catalog product identifier."
+        },
+        "variantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Selected volume or shoe size variant identifier."
+        },
+        "variantLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Display label of the selected variant."
+        },
+        "unitPrice": {
+          "type": "number",
+          "description": "Positive unit price in USD."
+        },
+        "quantity": {
+          "type": "integer",
+          "description": "Item quantity bounded between 1 and 10."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when item was added."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest quantity update."
+        }
+      },
+      "required": ["ownerId", "productId", "variantId", "variantLabel", "unitPrice", "quantity", "createdAt", "updatedAt"]
+    },
+    "WishlistItem": {
+      "title": "Wishlist Item",
+      "description": "A fragrance or footwear piece saved by a signed-in customer.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the customer who saved this item."
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Catalog product identifier."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the product was saved."
+        }
+      },
+      "required": ["ownerId", "productId", "createdAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Immutable confirmed customer order receipt stored under the customer's account.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the customer who placed the order."
+        },
+        "orderNumber": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 32,
+          "pattern": "^MDV-[0-9]+$",
+          "description": "Human-readable order reference number."
+        },
+        "placedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Formatted order date label."
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Recipient full name (PII)."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 180,
+          "description": "Recipient email address (PII)."
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 40,
+          "description": "Recipient contact phone number (PII)."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 240,
+          "description": "Delivery street address (PII)."
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Delivery city and postal code (PII)."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["Card", "Bank Transfer", "Cash on Delivery"],
+          "description": "Selected payment method."
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list (1-25) of ordered product line items."
+        },
+        "subtotal": {
+          "type": "number",
+          "description": "Order subtotal in USD."
+        },
+        "shipping": {
+          "type": "number",
+          "description": "Shipping fee in USD."
+        },
+        "total": {
+          "type": "number",
+          "description": "Final order total in USD."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["confirmed"],
+          "description": "Terminal initial order status locked after creation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order was placed."
+        }
+      },
+      "required": [
+        "ownerId",
+        "orderNumber",
+        "placedAt",
+        "customerName",
+        "email",
+        "phone",
+        "address",
+        "city",
+        "paymentMethod",
+        "items",
+        "subtotal",
+        "shipping",
+        "total",
+        "status",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private customer profile document owned strictly by userId."
+    },
+    "/users/{userId}/cart/{itemKey}": {
+      "schema": { "$ref": "#/entities/CartItem" },
+      "description": "Private shopping bag line items subcollection belonging to userId."
+    },
+    "/users/{userId}/wishlist/{productId}": {
+      "schema": { "$ref": "#/entities/WishlistItem" },
+      "description": "Private saved wishlist items subcollection belonging to userId."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Immutable order history receipts belonging strictly to userId."
+    }
+  }
+}

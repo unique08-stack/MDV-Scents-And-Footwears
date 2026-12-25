@@ -14,6 +14,8 @@ type DrawerStep = 'bag' | 'checkout' | 'confirmation';
 interface ShoppingBagDrawerProps {
   isOpen: boolean;
   items: CartItem[];
+  defaultName?: string;
+  defaultEmail?: string;
   onClose: () => void;
   onUpdateQuantity: (key: string, delta: number) => void;
   onRemoveItem: (key: string) => void;
@@ -24,6 +26,8 @@ interface ShoppingBagDrawerProps {
 export function ShoppingBagDrawer({
   isOpen,
   items,
+  defaultName = '',
+  defaultEmail = '',
   onClose,
   onUpdateQuantity,
   onRemoveItem,
@@ -61,6 +65,15 @@ export function ShoppingBagDrawer({
     }
   }, [isOpen, items.length, step]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setForm((prev) => ({
+      ...prev,
+      customerName: prev.customerName || defaultName,
+      email: prev.email || defaultEmail,
+    }));
+  }, [isOpen, defaultName, defaultEmail]);
+
   if (!isOpen) return null;
 
   const subtotal = items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
@@ -89,7 +102,7 @@ export function ShoppingBagDrawer({
     }
     setFormError('');
 
-    const orderNumber = `MDV-${Math.floor(1000 + Math.random() * 9000)}`;
+    const orderNumber = `MDV-${Date.now().toString().slice(-6)}`;
     const placed: PlacedOrder = {
       orderNumber,
       placedAt: new Date().toLocaleDateString('en-US', {

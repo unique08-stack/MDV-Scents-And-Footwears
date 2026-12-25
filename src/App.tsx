@@ -1,5 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  User,
+} from 'firebase/auth';
 import { ArrowUpRight } from 'lucide-react';
+import { AccountDrawer } from './components/AccountDrawer';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
@@ -10,6 +22,21 @@ import { SearchOverlay } from './components/SearchOverlay';
 import { ShoppingBagDrawer } from './components/ShoppingBagDrawer';
 import { WishlistDrawer } from './components/WishlistDrawer';
 import { BRAND_IMAGES, PRODUCTS } from './data/catalog';
+import { auth, googleProvider } from './lib/firebase';
+import {
+  clearUserCart,
+  deleteCartItem,
+  deleteWishlistItem,
+  fetchUserBag,
+  fetchUserOrders,
+  fetchUserWishlist,
+  saveCartItem,
+  saveOrderRecord,
+  saveWishlistItem,
+  StoredOrder,
+  updateCartItemQty,
+  upsertUserProfile,
+} from './lib/storeDb';
 import { CartItem, FilterCategory, PlacedOrder, Product } from './types';
 
 const CART_STORAGE_KEY = 'mdv_scents_footwears_cart_v1';
@@ -27,7 +54,16 @@ function readStorage<T>(key: string, fallback: T): T {
 }
 
 export default function App() {
-  const [cart, setCart] = useState<CartItem[]>(() => readStorage<CartItem[]>(CART_STORAGE_KEY, []));
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authFeedback, setAuthFeedback] = useState<string | null>(null);
+  const [accountNotice, setAccountNotice] = useState<string | null>(null);
+  const [orders, setOrders] = useState<StoredOrder[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+
+  const [cart, setCart] = useState<CartItem[]>([]);
   const [wishlist, setWishlist] = useState<string[]>(() =>
     readStorage<string[]>(WISHLIST_STORAGE_KEY, [])
   );
@@ -36,14 +72,28 @@ export default function App() {
   const [bagOpen, setBagOpen] = useState(false);
   const [wishlistOpen, setWishlistOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [recentOrder, setRecentOrder] = useState<PlacedOrder | null>(null);
 
+  const hydratedUidRef = useRef<string | null>(null);
+  const cartRef = useRef<CartItem[]>(cart);
+  const wishlistRef = useRef<string[]>(wishlist);
+
+  useEffect(() => {
+    cartRef.current = cart;
+  }, [cart]);
+
+  useEffect(() => {
+    wishlistRef.current = wishlist;
+  }, [wishlist]);
+
+  // Persist guest bag/wishlist locally; clear or mirror cleanly
   useEffect(() => {
     try {
       window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
     } catch {
-      // Ignore quota errors
+      // Ignore storage quota issues
     }
   }, [cart]);
 
@@ -51,17 +101,289 @@ export default function App() {
     try {
       window.localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(wishlist));
     } catch {
-      // Ignore quota errors
+      // Ignore storage quota issues
     }
   }, [wishlist]);
 
   useEffect(() => {
     if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 2600);
+    const t = window.setTimeout(() => setToast(null), 2800);
     return () => window.clearTimeout(t);
   }, [toast]);
 
   const showToast = (message: string) => setToast(message);
+
+  // Firebase Auth readiness gate + Firestore hydration
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+
+      if (!nextUser) {
+        hydratedUidRef.current = null;
+        setCart([]);
+        setOrders([]);
+        setOrdersLoading(false);
+        try {
+          window.localStorage.removeItem(CART_STORAGE_KEY);
+        } catch {
+          // Ignore storage issues
+        }
+        return;
+      }
+
+      setAccountNotice(null);
+
+      // Firestore rules require verified email before reading/writing private collections
+      if (!nextUser.emailVerified) {
+        setOrders([]);
+        setOrdersLoading(false);
+        return;
+      }
+
+      if (hydratedUidRef.current === nextUser.uid) return;
+      hydratedUidRef.current = nextUser.uid;
+      setOrdersLoading(true);
+
+      try {
+        // Ensure parent user doc exists before reading/writing subcollections
+        await upsertUserProfile(nextUser);
+
+        const [remoteCart, remoteWishlist, remoteOrders] = await Promise.all([
+          fetchUserBag(nextUser.uid),
+          fetchUserWishlist(nextUser.uid),
+          fetchUserOrders(nextUser.uid),
+        ]);
+
+        // Merge any guest cart items into Firestore once
+        const guestCart = cartRef.current;
+        const mergedCartMap = new Map<string, CartItem>();
+        for (const item of remoteCart) {
+          mergedCartMap.set(item.key, item);
+        }
+        const pendingCartWrites: CartItem[] = [];
+        for (const guestItem of guestCart) {
+          const existing = mergedCartMap.get(guestItem.key);
+          if (existing) {
+            const combinedQty = Math.min(10, Math.max(existing.quantity, guestItem.quantity));
+            if (combinedQty !== existing.quantity) {
+              const updated = { ...existing, quantity: combinedQty };
+              mergedCartMap.set(guestItem.key, updated);
+              pendingCartWrites.push(updated);
+            }
+          } else {
+            mergedCartMap.set(guestItem.key, guestItem);
+            pendingCartWrites.push(guestItem);
+          }
+        }
+        if (pendingCartWrites.length > 0) {
+          await Promise.all(pendingCartWrites.map((item) => saveCartItem(nextUser.uid, item)));
+        }
+        setCart(Array.from(mergedCartMap.values()));
+
+        // Merge any guest wishlist items into Firestore once
+        const guestWishlist = wishlistRef.current;
+        const mergedWishlistSet = new Set<string>(remoteWishlist);
+        const pendingWishWrites: string[] = [];
+        for (const id of guestWishlist) {
+          if (!mergedWishlistSet.has(id)) {
+            mergedWishlistSet.add(id);
+            pendingWishWrites.push(id);
+          }
+        }
+        if (pendingWishWrites.length > 0) {
+          await Promise.all(pendingWishWrites.map((id) => saveWishlistItem(nextUser.uid, id)));
+        }
+        setWishlist(Array.from(mergedWishlistSet));
+        setOrders(remoteOrders);
+      } catch (err) {
+        console.error('Failed to sync account data:', err);
+        showToast('Could not sync your saved account data right now.');
+      } finally {
+        setOrdersLoading(false);
+      }
+    });
+
+    return unsubscribe;
+  }, []);
+
+  const mapAuthError = (error: unknown, fallback: string): string => {
+    const code = (error as { code?: string })?.code ?? '';
+    switch (code) {
+      case 'auth/popup-closed-by-user':
+      case 'auth/cancelled-popup-request':
+        return '';
+      case 'auth/popup-blocked':
+        return 'Your browser blocked the sign-in window. Please allow popups and try again.';
+      case 'auth/operation-not-allowed':
+        return 'Email/password sign-in is not enabled yet. Enable it in Firebase Console → Authentication → Sign-in method.';
+      case 'auth/invalid-credential':
+      case 'auth/wrong-password':
+      case 'auth/user-not-found':
+        return 'Incorrect email or password. Please check your details and try again.';
+      case 'auth/email-already-in-use':
+        return 'An account with this email already exists. Try signing in instead.';
+      case 'auth/weak-password':
+        return 'Password must be at least 6 characters long.';
+      case 'auth/invalid-email':
+        return 'Please enter a valid email address.';
+      case 'auth/too-many-requests':
+        return 'Too many attempts. Please wait a moment and try again.';
+      default:
+        return fallback;
+    }
+  };
+
+  const syncVerifiedUser = async (verifiedUser: User) => {
+    if (!verifiedUser.emailVerified || hydratedUidRef.current === verifiedUser.uid) return;
+    hydratedUidRef.current = verifiedUser.uid;
+    setOrdersLoading(true);
+    try {
+      await upsertUserProfile(verifiedUser);
+      const [remoteCart, remoteWishlist, remoteOrders] = await Promise.all([
+        fetchUserBag(verifiedUser.uid),
+        fetchUserWishlist(verifiedUser.uid),
+        fetchUserOrders(verifiedUser.uid),
+      ]);
+      setCart(remoteCart);
+      setWishlist((prev) => Array.from(new Set([...remoteWishlist, ...prev])));
+      setOrders(remoteOrders);
+    } catch (err) {
+      console.error('Failed to sync account data:', err);
+      showToast('Could not sync your saved account data right now.');
+    } finally {
+      setOrdersLoading(false);
+    }
+  };
+
+  const handleSignIn = async () => {
+    setSigningIn(true);
+    setAuthError(null);
+    setAuthFeedback(null);
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      setAccountNotice(null);
+      showToast(`Welcome, ${result.user.displayName?.split(' ')[0] || 'back'}`);
+    } catch (error) {
+      const message = mapAuthError(error, 'Sign in could not be completed. Please try again.');
+      setAuthError(message || null);
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleEmailSignIn = async (email: string, password: string) => {
+    setSigningIn(true);
+    setAuthError(null);
+    setAuthFeedback(null);
+    try {
+      const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+      setAccountNotice(null);
+      showToast(`Welcome, ${result.user.displayName?.split(' ')[0] || 'back'}`);
+    } catch (error) {
+      setAuthError(mapAuthError(error, 'Sign in could not be completed. Please try again.'));
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleEmailSignUp = async (name: string, email: string, password: string) => {
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setAuthError('Please enter your full name.');
+      return;
+    }
+    setSigningIn(true);
+    setAuthError(null);
+    setAuthFeedback(null);
+    try {
+      const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      await updateProfile(result.user, { displayName: trimmedName.slice(0, 120) });
+      setUser(auth.currentUser ?? result.user);
+      try {
+        await sendEmailVerification(result.user);
+        setAuthFeedback('Account created. A verification link has been sent to your email.');
+      } catch {
+        setAuthFeedback('Account created. Please verify your email to sync your account.');
+      }
+      setAccountNotice(null);
+      showToast(`Welcome, ${trimmedName.split(' ')[0]}`);
+    } catch (error) {
+      setAuthError(mapAuthError(error, 'Could not create your account. Please try again.'));
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handlePasswordReset = async (email: string) => {
+    if (!email.trim()) {
+      setAuthError('Enter your email address above first, then click Forgot password.');
+      return;
+    }
+    setAuthError(null);
+    setAuthFeedback(null);
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+      setAuthFeedback('If an account exists for that email, a reset link has been sent.');
+    } catch (error) {
+      setAuthError(mapAuthError(error, 'Could not send reset email. Please try again.'));
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!auth.currentUser) return;
+    setAuthError(null);
+    setAuthFeedback(null);
+    try {
+      await sendEmailVerification(auth.currentUser);
+      setAuthFeedback('Verification link sent. Check your inbox and spam folder.');
+    } catch (error) {
+      setAuthError(mapAuthError(error, 'Could not resend verification email right now.'));
+    }
+  };
+
+  const handleRefreshVerification = async () => {
+    if (!auth.currentUser) return;
+    setAuthError(null);
+    setAuthFeedback(null);
+    try {
+      await auth.currentUser.reload();
+      await auth.currentUser.getIdToken(true);
+      const refreshed = auth.currentUser;
+      if (refreshed.emailVerified) {
+        setUser(refreshed);
+        await syncVerifiedUser(refreshed);
+        showToast('Email verified — account synced');
+      } else {
+        setAuthError('Email is not verified yet. Please click the link in your inbox first.');
+      }
+    } catch {
+      setAuthError('Could not refresh verification status right now.');
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await signOut(auth);
+      hydratedUidRef.current = null;
+      setCart([]);
+      setWishlist([]);
+      setOrders([]);
+      setRecentOrder(null);
+      setAuthError(null);
+      setAuthFeedback(null);
+      try {
+        window.localStorage.removeItem(CART_STORAGE_KEY);
+        window.localStorage.removeItem(WISHLIST_STORAGE_KEY);
+      } catch {
+        // Ignore storage issues
+      }
+      setAccountOpen(false);
+      showToast('Signed out');
+    } catch {
+      showToast('Unable to sign out right now.');
+    }
+  };
 
   const filteredProducts = useMemo(() => {
     if (activeCategory === 'All') return PRODUCTS;
@@ -73,62 +395,140 @@ export default function App() {
     [cart]
   );
 
-  const handleAddToBag = (product: Product, variantId: string, quantity = 1) => {
+  const handleAddToBag = (product: Product, variantId: string, quantity = 1): boolean => {
+    if (!user) {
+      setSelectedProduct(null);
+      setWishlistOpen(false);
+      setBagOpen(false);
+      setAccountNotice('Please sign in to add items to your shopping bag.');
+      setAccountOpen(true);
+      showToast('Sign in required to add items to your bag');
+      return false;
+    }
+
     const variant = product.variants.find((v) => v.id === variantId) ?? product.variants[0];
     const key = `${product.id}__${variant.id}`;
 
+    let nextItem: CartItem | null = null;
     setCart((prev) => {
       const existing = prev.find((item) => item.key === key);
       if (existing) {
-        return prev.map((item) =>
-          item.key === key
-            ? { ...item, quantity: Math.min(10, item.quantity + quantity) }
-            : item
-        );
+        const updated: CartItem = {
+          ...existing,
+          quantity: Math.min(10, existing.quantity + quantity),
+        };
+        nextItem = updated;
+        return prev.map((item) => (item.key === key ? updated : item));
       }
-      return [
-        ...prev,
-        {
-          key,
-          productId: product.id,
-          variantId: variant.id,
-          variantLabel: variant.label,
-          unitPrice: variant.price,
-          quantity,
-        },
-      ];
+      const created: CartItem = {
+        key,
+        productId: product.id,
+        variantId: variant.id,
+        variantLabel: variant.label,
+        unitPrice: variant.price,
+        quantity: Math.min(10, Math.max(1, quantity)),
+      };
+      nextItem = created;
+      return [...prev, created];
     });
 
+    if (nextItem && user.emailVerified) {
+      void saveCartItem(user.uid, nextItem).catch(() => {
+        showToast('Could not sync bag item.');
+      });
+    }
+
     showToast(`Added ${product.name} (${variant.label}) to your bag`);
+    return true;
   };
 
-  const handleQuickAdd = (product: Product) => {
-    handleAddToBag(product, product.variants[0].id, 1);
+  const handleQuickAdd = (product: Product): boolean => {
+    return handleAddToBag(product, product.variants[0].id, 1);
   };
 
   const handleUpdateQuantity = (key: string, delta: number) => {
+    const current = cart.find((item) => item.key === key);
+    if (!current) return;
+    const nextQty = current.quantity + delta;
+
+    if (nextQty <= 0) {
+      setCart((prev) => prev.filter((item) => item.key !== key));
+      if (user?.emailVerified) {
+        void deleteCartItem(user.uid, key).catch(() => {
+          showToast('Could not remove item from your account bag.');
+        });
+      }
+      return;
+    }
+
+    const boundedQty = Math.min(10, nextQty);
     setCart((prev) =>
-      prev
-        .map((item) => (item.key === key ? { ...item, quantity: item.quantity + delta } : item))
-        .filter((item) => item.quantity > 0)
+      prev.map((item) => (item.key === key ? { ...item, quantity: boundedQty } : item))
     );
+    if (user?.emailVerified) {
+      void updateCartItemQty(user.uid, key, boundedQty).catch(() => {
+        showToast('Could not update quantity in your account bag.');
+      });
+    }
   };
 
   const handleRemoveItem = (key: string) => {
     setCart((prev) => prev.filter((item) => item.key !== key));
+    if (user?.emailVerified) {
+      void deleteCartItem(user.uid, key).catch(() => {
+        showToast('Could not remove item from your account bag.');
+      });
+    }
+  };
+
+  const handleClearBag = () => {
+    const keys = cart.map((item) => item.key);
+    setCart([]);
+    if (user?.emailVerified && keys.length > 0) {
+      void clearUserCart(user.uid, keys).catch(() => {
+        showToast('Could not clear account bag.');
+      });
+    }
   };
 
   const handleToggleWishlist = (productId: string) => {
     const product = PRODUCTS.find((p) => p.id === productId);
-    setWishlist((prev) => {
-      const exists = prev.includes(productId);
-      if (exists) {
-        if (product) showToast(`Removed ${product.name} from saved items`);
-        return prev.filter((id) => id !== productId);
+    const exists = wishlist.includes(productId);
+
+    if (exists) {
+      setWishlist((prev) => prev.filter((id) => id !== productId));
+      if (user?.emailVerified) {
+        void deleteWishlistItem(user.uid, productId).catch(() => {
+          showToast('Could not remove saved item.');
+        });
+      }
+      if (product) showToast(`Removed ${product.name} from saved items`);
+    } else {
+      setWishlist((prev) => [...prev, productId]);
+      if (user?.emailVerified) {
+        void saveWishlistItem(user.uid, productId).catch(() => {
+          showToast('Could not save item to your account.');
+        });
       }
       if (product) showToast(`Saved ${product.name}`);
-      return [...prev, productId];
-    });
+    }
+  };
+
+  const handleOrderPlaced = (order: PlacedOrder) => {
+    setRecentOrder(order);
+    if (user?.emailVerified) {
+      void saveOrderRecord(user.uid, order)
+        .then(() => {
+          setOrders((prev) => [
+            { ...order, id: order.orderNumber, createdAtMs: Date.now() },
+            ...prev,
+          ]);
+        })
+        .catch(() => {
+          showToast('Order placed, though saving to order history failed.');
+        });
+    }
+    showToast(`Order ${order.orderNumber} confirmed`);
   };
 
   const scrollToCollection = (cat: FilterCategory) => {
@@ -145,17 +545,19 @@ export default function App() {
       <Header
         cartCount={cartCount}
         wishlistCount={wishlist.length}
+        user={user}
         onSelectCategory={setActiveCategory}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenWishlist={() => setWishlistOpen(true)}
         onOpenBag={() => setBagOpen(true)}
+        onOpenAccount={() => setAccountOpen(true)}
       />
 
       <main className="flex-1">
         {/* 1. Full-bleed campaign hero */}
         <HeroSection onShopHero={() => setSelectedProduct(irisNoir)} />
 
-        {/* Subtle confirmation banner if an order was just completed in this session */}
+        {/* Subtle confirmation banner if an order was just completed */}
         {recentOrder && (
           <div className="bg-[#ece6dc] border-b border-[#d7cfc2] px-6 py-3 text-center text-[13px] text-[#3a312a]">
             Order {recentOrder.orderNumber} confirmed for {recentOrder.customerName} — preparing shipment at our atelier.
@@ -382,14 +784,13 @@ export default function App() {
       <ShoppingBagDrawer
         isOpen={bagOpen}
         items={cart}
+        defaultName={user?.displayName ?? ''}
+        defaultEmail={user?.email ?? ''}
         onClose={() => setBagOpen(false)}
         onUpdateQuantity={handleUpdateQuantity}
         onRemoveItem={handleRemoveItem}
-        onClearBag={() => setCart([])}
-        onOrderPlaced={(order) => {
-          setRecentOrder(order);
-          showToast(`Order ${order.orderNumber} confirmed`);
-        }}
+        onClearBag={handleClearBag}
+        onOrderPlaced={handleOrderPlaced}
       />
 
       <WishlistDrawer
@@ -398,11 +799,46 @@ export default function App() {
         onClose={() => setWishlistOpen(false)}
         onRemove={handleToggleWishlist}
         onMoveToBag={(product) => {
-          handleQuickAdd(product);
-          setWishlistOpen(false);
-          setBagOpen(true);
+          const added = handleQuickAdd(product);
+          if (added) {
+            setWishlistOpen(false);
+            setBagOpen(true);
+          }
         }}
         onOpenDetail={setSelectedProduct}
+      />
+
+      <AccountDrawer
+        isOpen={accountOpen}
+        user={user}
+        authReady={authReady}
+        signingIn={signingIn}
+        authError={authError}
+        authFeedback={authFeedback}
+        notice={accountNotice}
+        orders={orders}
+        ordersLoading={ordersLoading}
+        bagCount={cartCount}
+        wishlistCount={wishlist.length}
+        onClose={() => {
+          setAccountOpen(false);
+          setAccountNotice(null);
+          setAuthError(null);
+          setAuthFeedback(null);
+        }}
+        onClearAuthMessages={() => {
+          setAuthError(null);
+          setAuthFeedback(null);
+        }}
+        onGoogleSignIn={handleSignIn}
+        onEmailSignIn={handleEmailSignIn}
+        onEmailSignUp={handleEmailSignUp}
+        onPasswordReset={handlePasswordReset}
+        onResendVerification={handleResendVerification}
+        onRefreshVerification={handleRefreshVerification}
+        onSignOut={handleSignOut}
+        onOpenBag={() => setBagOpen(true)}
+        onOpenWishlist={() => setWishlistOpen(true)}
       />
 
       <SearchOverlay

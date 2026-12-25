@@ -47,7 +47,22 @@ export function Footer({ onSelectCategory }: FooterProps) {
               Fine fragrances composed in quiet contrast and hand-lasted footwear shaped from supple Italian leathers.
             </p>
             <div className="mt-6 text-[13px] text-[#5c544b] space-y-1">
-              <p>atelier@mdvscents.com</p>
+              <p>
+                <a
+                  href="mailto:agbogununique2008@gmail.com"
+                  className="hover:text-[#1e1814] hover:underline underline-offset-4 transition-colors"
+                >
+                  agbogununique2008@gmail.com
+                </a>
+              </p>
+              <p>
+                <a
+                  href="tel:+2347064747816"
+                  className="hover:text-[#1e1814] hover:underline underline-offset-4 transition-colors tabular-nums"
+                >
+                  +2347064747816
+                </a>
+              </p>
               <p>Mon – Sat · 09:00 – 18:00</p>
             </div>
           </div>
@@ -104,11 +119,6 @@ export function Footer({ onSelectCategory }: FooterProps) {
             </h3>
             <ul className="space-y-2.5 text-[14px] text-[#3a312a]">
               <li>
-                <a href="#house" className="hover:underline underline-offset-4">
-                  Our House
-                </a>
-              </li>
-              <li>
                 <button
                   type="button"
                   onClick={() => {
@@ -120,7 +130,6 @@ export function Footer({ onSelectCategory }: FooterProps) {
                   Write to the Atelier
                 </button>
               </li>
-              <li className="text-[#5c544b]">Complimentary Shipping $200+</li>
               <li className="text-[#5c544b]">14-Day Unworn Returns</li>
             </ul>
           </div>
