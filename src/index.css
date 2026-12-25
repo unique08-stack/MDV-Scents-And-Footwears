@@ -1,0 +1,95 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+
+  --color-espresso-950: #120c09;
+  --color-espresso-900: #1c130e;
+  --color-espresso-800: #2c1e16;
+  --color-espresso-700: #422e22;
+  --color-stone-50: #f8f5f0;
+  --color-stone-100: #f4f0e9;
+  --color-stone-200: #eae4da;
+  --color-stone-300: #dad2c6;
+  --color-stone-400: #b2a89b;
+  --color-stone-500: #7b7267;
+  --color-stone-600: #5c544b;
+  --color-ink: #1e1814;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--color-stone-100);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    overflow-x: hidden;
+    background-color: var(--color-stone-100);
+    color: var(--color-ink);
+  }
+
+  ::selection {
+    background-color: #2c1e16;
+    color: #f8f5f0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Smooth subtle drawer slide transitions */
+@keyframes mdvFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mdvSlideInRight {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes mdvSlideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-mdv-fade {
+  animation: mdvFadeIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-mdv-drawer {
+  animation: mdvSlideInRight 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-mdv-down {
+  animation: mdvSlideDown 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "MDV Scents and Footwears",
+  "description": "Luxury niche fragrances and handcrafted artisan footwear defined by quiet contrast, tactile materials, and understated elegance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
